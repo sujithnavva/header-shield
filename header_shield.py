@@ -1,5 +1,5 @@
 """Check HTTP security headers for a URL. Stdlib only."""
-import argparse, json, sys, urllib.request
+import argparse, json, sys, urllib.error, urllib.parse, urllib.request
 
 CHECKS = {
     "strict-transport-security": ("HSTS", "Forces HTTPS and prevents downgrade attacks."),
@@ -22,6 +22,9 @@ def evaluate(headers):
             "results": results}
 
 def fetch(url):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"unsupported URL (use http/https with a host): {url!r}")
     req = urllib.request.Request(url, headers={"User-Agent": "header-shield/1.0"})
     with urllib.request.urlopen(req, timeout=10) as resp:
         return dict(resp.headers.items())
@@ -30,7 +33,11 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="Score a site's HTTP security headers")
     p.add_argument("url"); p.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
-    report = evaluate(fetch(a.url)); report["url"] = a.url
+    try:
+        report = evaluate(fetch(a.url))
+    except (ValueError, urllib.error.URLError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr); return 2
+    report["url"] = a.url
     if a.json:
         print(json.dumps(report, indent=2))
     else:
